@@ -50,3 +50,16 @@ class CacheManager:
         }
         self._save_cache()
         logger.info(f"Cache saved for {symbol}")
+
+    def clear_key(self, symbol: str):
+        """Removes a specific entry from cache."""
+        if symbol in self.cache:
+            del self.cache[symbol]
+            self._save_cache()
+            logger.info(f"Purged cache entry for {symbol}")
+
+    def clear_all(self):
+        """Clears all cached analysis data."""
+        self.cache = {}
+        self._save_cache()
+        logger.info("Cleared entire analysis cache")

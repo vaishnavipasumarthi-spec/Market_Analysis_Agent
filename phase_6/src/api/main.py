@@ -21,7 +21,7 @@ class AnalysisRequest(BaseModel):
 @app.get("/")
 @log_function_call
 async def root():
-    return {"message": "Market Analyst Phase 4 API is active"}
+    return {"message": "Market Analyst API is active", "version": "v2.1-resilient"}
 
 @app.post("/analyze")
 @log_function_call

@@ -115,6 +115,32 @@ def render_overall_summary(report_data):
     status_class = "status-buy" if "BUY" in rec else "status-sell" if "SELL" in rec else "status-hold"
     st.markdown(f"<div class='overall-summary-card'><h2 style='color: white; margin-top: 0;'>📝 Final Analysis Summary</h2><div class='recommendation-card'><p style='color: #8E94AA; margin-bottom: 10px;'>Overall Portfolio/Comparison Call</p><div class='status-circle {status_class}'></div><div class='recommendation-text' style='color: {'#4CAF50' if 'BUY' in rec else '#FFC107' if 'HOLD' in rec else '#F44336'};'>{rec}</div></div><div class='reasoning-box'><strong>Investment Strategist Outlook:</strong><br/>{reasoning}</div><div class='disclaimer-box'>⚠️ <strong>Note</strong>: Investment is subject to market risk. Do not rely solely on this AI-generated analysis.</div></div>", unsafe_allow_html=True)
 
+def execute_analysis(tickers, intent, api_base="http://localhost:8000"):
+    """Executes analysis via backend API with automatic in-process fallback."""
+    # 1. Try FastAPI backend
+    try:
+        response = requests.post(f"{api_base}/analyze", json={"symbols": tickers, "intent": intent}, timeout=30)
+        if response.status_code == 200:
+            data = response.json()
+            full_report = data.get("final_report", "")
+            if full_report and "AI Synthesis Failure" not in full_report and "RESOURCE_EXHAUSTED" not in full_report:
+                return data
+    except Exception:
+        pass
+
+    # 2. In-process direct execution (Guarantees latest code, no stale ports)
+    from phase_6.src.agents.graph import create_graph
+    graph = create_graph()
+    initial_state = {
+        "symbols": tickers,
+        "intent": intent,
+        "symbol": tickers[0] if tickers else "",
+        "messages": [],
+        "portfolio_data": {},
+        "final_report": ""
+    }
+    return graph.invoke(initial_state)
+
 def main(analysis_mode):
     # CSS
     st.markdown("""<style>
@@ -185,13 +211,13 @@ def main(analysis_mode):
                 placeholder = st.empty()
                 placeholder.markdown(f"🔍 Initializing **{analysis_mode}** workflow...")
                 try:
-                    response = requests.post(f"{api_base}/analyze", json={"symbols": tickers, "intent": intent})
-                    if response.status_code == 200:
-                        data = response.json()
-                        full_report = data.get("final_report", "")
-                        st.session_state.messages.append({"role": "assistant", "content": full_report, "data": data})
-                        st.rerun()
-                except Exception as e: st.error(f"Error: {str(e)}")
+                    data = execute_analysis(tickers, intent, api_base)
+                    full_report = data.get("final_report", "")
+                    st.session_state.messages.append({"role": "assistant", "content": full_report, "data": data})
+                    st.rerun()
+                except Exception as e:
+                    placeholder.empty()
+                    st.error(f"Error during analysis: {str(e)}")
 
     for message in st.session_state.messages:
         with st.chat_message(message["role"]):
@@ -257,18 +283,13 @@ def main(analysis_mode):
                 placeholder = st.empty()
                 placeholder.markdown(f"🔍 Initializing **{analysis_mode}** workflow...")
                 try:
-                    response = requests.post(f"{api_base}/analyze", json={"symbols": tickers, "intent": intent}, timeout=60)
-                    if response.status_code == 200:
-                        data = response.json()
-                        full_report = data.get("final_report", "")
-                        st.session_state.messages.append({"role": "assistant", "content": full_report, "data": data})
-                        st.rerun()
-                    else:
-                        placeholder.empty()
-                        st.error(f"Error from analysis engine: {response.text}")
+                    data = execute_analysis(tickers, intent, api_base)
+                    full_report = data.get("final_report", "")
+                    st.session_state.messages.append({"role": "assistant", "content": full_report, "data": data})
+                    st.rerun()
                 except Exception as e:
                     placeholder.empty()
-                    st.error(f"Failed to connect to backend: {str(e)}")
+                    st.error(f"Error during analysis: {str(e)}")
 
 if __name__ == "__main__":
     main("Market Analyst")

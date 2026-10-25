@@ -417,8 +417,14 @@ def master_node(state: GraphState):
     cache_key = "_".join(sorted(symbols)) + f"_{intent}"
     cached = cache_mgr.get(cache_key)
     if cached and "full_report" in cached:
-        logger.info(f"Retrieved total synthesis from cache for {cache_key}")
-        return {"final_report": cached["full_report"], "messages": ["Retrieved comprehensive report from cache"]}
+        cached_report = cached.get("full_report", "")
+        # Discard cached error messages
+        if "AI Synthesis Failure" not in cached_report and "RESOURCE_EXHAUSTED" not in cached_report and "429" not in cached_report:
+            logger.info(f"Retrieved total synthesis from cache for {cache_key}")
+            return {"final_report": cached_report, "messages": ["Retrieved comprehensive report from cache"]}
+        else:
+            logger.warning(f"Purging invalid/error cached report for {cache_key}")
+            cache_mgr.clear_key(cache_key)
 
     # Construct high-density context from portfolio data
     context = f"### USER QUERY INTENT: {intent.upper()}\n"
