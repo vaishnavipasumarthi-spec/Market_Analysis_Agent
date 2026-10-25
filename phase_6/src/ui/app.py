@@ -77,14 +77,19 @@ def extract_tickers(text):
     return list(set(tickers))
 
 def parse_premium_report(full_report):
-    json_match = re.search(r'```json\n(.*?)\n```', full_report, re.DOTALL)
+    if not full_report or not isinstance(full_report, str):
+        return None, ""
+    json_match = re.search(r'```json\s*(.*?)\s*```', full_report, re.DOTALL)
+    if not json_match:
+        json_match = re.search(r'```\s*(\{\s*.*?"stocks".*?\})\s*```', full_report, re.DOTALL)
     report_data = None
     main_text = full_report
     if json_match:
         try:
             report_data = json.loads(json_match.group(1))
             main_text = full_report.replace(json_match.group(0), "").strip()
-        except: pass
+        except:
+            pass
     return report_data, main_text
 
 def render_stock_card(sym, stock_data):
@@ -191,25 +196,51 @@ def main(analysis_mode):
     for message in st.session_state.messages:
         with st.chat_message(message["role"]):
             if message["role"] == "assistant":
-                report_data, _ = parse_premium_report(message["content"])
+                report_data, main_text = parse_premium_report(message["content"])
                 if report_data and "stocks" in report_data:
-                    for sym, s_data in report_data["stocks"].items(): render_stock_card(sym, s_data)
+                    for sym, s_data in report_data["stocks"].items():
+                        render_stock_card(sym, s_data)
                     render_overall_summary(report_data)
+                    if main_text and len(main_text.strip()) > 30:
+                        with st.expander("📄 View Full Institutional Report"):
+                            st.markdown(main_text)
                 elif report_data:
                     render_stock_card("Market Analysis", report_data)
                     render_overall_summary(report_data)
-                else: st.markdown(message["content"])
-            else: st.markdown(message["content"])
+                    if main_text and len(main_text.strip()) > 30:
+                        with st.expander("📄 View Full Institutional Report"):
+                            st.markdown(main_text)
+                else:
+                    st.markdown(message["content"])
+            else:
+                st.markdown(message["content"])
+
             if "data" in message:
                 portfolio_data = message["data"].get("portfolio_data", {})
                 for sym, results in portfolio_data.items():
                     tech_data = results.get("technical", {})
-                    if tech_data and "historical_data" in tech_data:
-                        st.write(f"📊 **{sym} Performance Chart**")
-                        hist = pd.DataFrame(tech_data["historical_data"])
-                        fig = go.Figure(data=[go.Candlestick(x=hist.index, open=hist['Open'], high=hist['High'], low=hist['Low'], close=hist['Close'])])
-                        fig.update_layout(height=400, template="plotly_dark")
-                        st.plotly_chart(fig, use_container_width=True)
+                    hist_dict = tech_data.get("historical_data", tech_data) if isinstance(tech_data, dict) else None
+                    if isinstance(hist_dict, dict) and "Close" in hist_dict:
+                        try:
+                            hist = pd.DataFrame(hist_dict)
+                            if not hist.empty and all(c in hist.columns for c in ['Open', 'High', 'Low', 'Close']):
+                                st.write(f"📊 **{sym} Performance Chart (1 Month)**")
+                                fig = go.Figure(data=[go.Candlestick(
+                                    x=hist.index,
+                                    open=hist['Open'],
+                                    high=hist['High'],
+                                    low=hist['Low'],
+                                    close=hist['Close']
+                                )])
+                                fig.update_layout(
+                                    height=380,
+                                    template="plotly_dark",
+                                    margin=dict(l=20, r=20, t=20, b=20),
+                                    xaxis_rangeslider_visible=False
+                                )
+                                st.plotly_chart(fig, use_container_width=True)
+                        except Exception:
+                            pass
 
     if prompt := st.chat_input("Enter stock symbol or market query..."):
         st.session_state.messages.append({"role": "user", "content": prompt})
@@ -218,27 +249,26 @@ def main(analysis_mode):
     if st.session_state.messages and st.session_state.messages[-1]["role"] == "user":
         prompt = st.session_state.messages[-1]["content"]
         tickers = extract_tickers(prompt)
-        if not tickers: st.error("I couldn't identify the stock ticker.")
+        if not tickers:
+            st.error("I couldn't identify any valid stock tickers in your query. Please provide symbols like RELIANCE, HDFCBANK, or TCS.")
         else:
             intent = MODE_INTENT_MAP.get(analysis_mode, "status")
             with st.chat_message("assistant"):
                 placeholder = st.empty()
                 placeholder.markdown(f"🔍 Initializing **{analysis_mode}** workflow...")
                 try:
-                    response = requests.post(f"{api_base}/analyze", json={"symbols": tickers, "intent": intent})
+                    response = requests.post(f"{api_base}/analyze", json={"symbols": tickers, "intent": intent}, timeout=60)
                     if response.status_code == 200:
                         data = response.json()
                         full_report = data.get("final_report", "")
-                        placeholder.empty()
-                        report_data, _ = parse_premium_report(full_report)
-                        if report_data and "stocks" in report_data:
-                            for sym, s_data in report_data["stocks"].items(): render_stock_card(sym, s_data)
-                            render_overall_summary(report_data)
-                        else: st.markdown(full_report)
                         st.session_state.messages.append({"role": "assistant", "content": full_report, "data": data})
                         st.rerun()
-                    else: st.error(f"Error from agents: {response.text}")
-                except Exception as e: st.error(f"Failed to connect to backend: {str(e)}")
+                    else:
+                        placeholder.empty()
+                        st.error(f"Error from analysis engine: {response.text}")
+                except Exception as e:
+                    placeholder.empty()
+                    st.error(f"Failed to connect to backend: {str(e)}")
 
 if __name__ == "__main__":
     main("Market Analyst")

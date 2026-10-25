@@ -26,19 +26,26 @@ class MCPManager:
             proc.stdin.write(json.dumps(msg) + "\n")
             proc.stdin.flush()
 
-        def receive(target_id=None, method_name=None):
-            # Simple synchronous read loop for this tool call
+        def receive(target_id=None, method_name=None, timeout_sec=4):
+            # Non-blocking read loop using select to prevent hanging
+            import select
             start_time = time.time()
-            while time.time() - start_time < 15: # 15s timeout
-                line = proc.stdout.readline()
-                if not line: break
-                try:
-                    data = json.loads(line)
-                    if target_id and data.get("id") == target_id:
-                        return data
-                    if method_name and data.get("method") == method_name:
-                        return data
-                except: continue
+            while time.time() - start_time < timeout_sec:
+                if proc.poll() is not None:
+                    break
+                r, _, _ = select.select([proc.stdout], [], [], 0.5)
+                if r:
+                    line = proc.stdout.readline()
+                    if not line:
+                        break
+                    try:
+                        data = json.loads(line)
+                        if target_id and data.get("id") == target_id:
+                            return data
+                        if method_name and data.get("method") == method_name:
+                            return data
+                    except:
+                        continue
             return None
 
         try:

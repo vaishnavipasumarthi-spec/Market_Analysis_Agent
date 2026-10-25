@@ -25,6 +25,21 @@ def start_backend():
     env = os.environ.copy()
     env["PYTHONPATH"] = f".:{env.get('PYTHONPATH', '')}"
     
+    # Forward all Streamlit secrets to environment variables for backend subprocess
+    try:
+        for k in st.secrets:
+            val = st.secrets[k]
+            if isinstance(val, str):
+                env[k] = val
+                os.environ[k] = val
+            elif isinstance(val, dict):
+                for sub_k, sub_v in val.items():
+                    if isinstance(sub_v, str):
+                        env[sub_k] = sub_v
+                        os.environ[sub_k] = sub_v
+    except Exception:
+        pass
+    
     process = subprocess.Popen(cmd, env=env)
     
     # Wait for the backend
